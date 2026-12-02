@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.20)
 project(joy2twist)
 
 if(NOT CMAKE_CXX_STANDARD)
@@ -14,7 +14,6 @@ set(GCC_COVERAGE_COMPILE_FLAGS
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${GCC_COVERAGE_COMPILE_FLAGS}")
 
 find_package(ament_cmake REQUIRED)
-find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -27,21 +26,19 @@ include_directories(include)
 
 add_executable(joy2twist src/main.cpp src/joy2twist_node.cpp src/joy_input.cpp)
 
-ament_target_dependencies(
+target_link_libraries(
   joy2twist
-  ament_cmake
-  ament_index_cpp
-  rclcpp
-  geometry_msgs
-  sensor_msgs
-  std_msgs
-  std_srvs
-  joy_linux
-  diagnostic_updater)
+  diagnostic_updater::diagnostic_updater
+  geometry_msgs::geometry_msgs
+  rclcpp::rclcpp
+  sensor_msgs::sensor_msgs
+  std_msgs::std_msgs
+  std_srvs::std_srvs)
 
 add_executable(resilient_joy_linux_node src/resilient_joy_linux.cpp)
-ament_target_dependencies(resilient_joy_linux_node rclcpp sensor_msgs
-                          diagnostic_updater diagnostic_msgs)
+target_link_libraries(
+  resilient_joy_linux_node diagnostic_msgs::diagnostic_msgs
+  diagnostic_updater::diagnostic_updater rclcpp::rclcpp sensor_msgs::sensor_msgs)
 
 install(TARGETS joy2twist resilient_joy_linux_node
         DESTINATION lib/${PROJECT_NAME})
@@ -56,7 +53,8 @@ if(BUILD_TESTING)
   find_package(ros_testing REQUIRED)
 
   ament_add_gtest(${PROJECT_NAME}_test_gamepad_utils test/test_gamepad_utils.cpp)
-  ament_target_dependencies(${PROJECT_NAME}_test_gamepad_utils diagnostic_msgs)
+  target_link_libraries(${PROJECT_NAME}_test_gamepad_utils
+                        diagnostic_msgs::diagnostic_msgs)
 
   ament_add_gtest(${PROJECT_NAME}_test_shutdown_signal_watcher
                   test/test_shutdown_signal_watcher.cpp)
