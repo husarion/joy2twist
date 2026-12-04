@@ -2,6 +2,13 @@
 
 Dockerized ROS node allowing control of ROS-powered mobile robots with Logitech F710 gamepad. Joy2Twist node is converting `sensor_msgs/Joy` message to `geometry_msgs/Twist` or `geometry_msgs/TwistStamped` in order to provide velocity commands for the mobile robot. Therefore this package is compliant (but not supported by Husarion) with any other gamepad controller which is able to publish the `sensor_msgs/Joy` message.
 
+| ROS distro | Supported |
+| ---------- | --------- |
+| Lyrical    | ✅ |
+| Jazzy      | ✅ |
+| Humble     | ✅ |
+| Noetic (ROS 1) | ❌ last supported: [`ros1`](https://github.com/husarion/joy2twist/tree/ros1) tag |
+
 ## Setup joy
 
 Connect joy via nano USB receiver and make sure it is in **XInput Mode** (switch in front of the pad with letters **D** and **X**, select **X**).
