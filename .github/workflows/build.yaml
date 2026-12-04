@@ -1,0 +1,30 @@
+---
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [ros2]
+  workflow_dispatch:
+  schedule:
+    # Catch breakage from new upstream releases
+    - cron: 0 3 * * MON
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.ros_distro }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ros_distro: [humble, jazzy, lyrical]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ros-industrial/industrial_ci@master
+        env:
+          ROS_DISTRO: ${{ matrix.ros_distro }}
+          ROS_REPO: main
