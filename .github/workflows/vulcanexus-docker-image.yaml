@@ -49,7 +49,7 @@ jobs:
           dockerhub_username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub_token:  ${{ secrets.DOCKERHUB_TOKEN }}
           build_type: ${{ inputs.build_type }}
-          main_branch_name: ros2
+          main_branch_name: main
           repo_name: joy2twist
           ros_distro: ${{ matrix.ros_distro }}
           platforms: "linux/amd64, linux/arm64"
