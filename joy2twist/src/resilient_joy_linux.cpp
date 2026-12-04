@@ -51,6 +51,9 @@
 //   upstream's.
 // - The feedback subscription is a member, and main() releases the node and everything created
 //   on it, then calls rclcpp::shutdown() itself, since the watcher replaces rclcpp's handler.
+// - Joystick::main() spins one SingleThreadedExecutor instead of the free rclcpp::spin_some(),
+//   which is deprecated in Lyrical. spin_until_future_complete() uses the same executor, since a
+//   node can be added to only one.
 // Not changed: get_dev_by_joy_name() still opens every jsN node once at startup when dev_name is
 // set, so the module request above can still happen once there.
 //
@@ -234,6 +237,8 @@ public:
     (void)argv;
 
     node_ = std::make_shared<rclcpp::Node>("joy_node");
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(node_);
 
     diagnostic_ = std::make_shared<diagnostic_updater::Updater>(node_);
     diagnostic_->add("Joystick Driver Status", this, &Joystick::diagnostics);
@@ -346,7 +351,7 @@ public:
         } else {
           timeout = std::chrono::milliseconds(1000);
         }
-        rclcpp::spin_until_future_complete(node_, dummy_future, timeout);
+        executor.spin_until_future_complete(dummy_future, timeout);
         if (!rclcpp::ok() || g_shutdown_requested.load()) {
           goto cleanup;
         }
@@ -433,7 +438,7 @@ public:
       joy_msg->header.frame_id = "joy";
 
       while (rclcpp::ok() && !g_shutdown_requested.load()) {
-        rclcpp::spin_some(node_);
+        executor.spin_some();
 
         bool publish_now = false;
         bool publish_soon = false;
@@ -586,7 +591,7 @@ public:
 
       close(ff_fd_);
       close(joy_fd);
-      rclcpp::spin_some(node_);
+      executor.spin_some();
       if (rclcpp::ok() && !g_shutdown_requested.load()) {
         RCLCPP_WARN(
           node_->get_logger(), "Connection to joystick device lost unexpectedly. Will reopen.");
