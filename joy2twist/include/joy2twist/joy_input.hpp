@@ -13,6 +13,7 @@ public:
   enum class Type {
     AXIS,
     BUTTON,
+    UNUSED,
   };
 
   static constexpr char kTypeAxis = 'A';
@@ -24,6 +25,9 @@ public:
   bool is_inverted = false;
 
   static JoyInput from_string(const std::string & input);
+
+  // Like from_string(), but an empty string is an unused input: it reads as zero and not pressed
+  static JoyInput optional_from_string(const std::string & input);
 };
 }  // namespace joy2twist
 

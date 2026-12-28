@@ -39,4 +39,15 @@ JoyInput JoyInput::from_string(const std::string & input)
 
   return joy_input;
 }
+
+JoyInput JoyInput::optional_from_string(const std::string & input)
+{
+  if (input.empty()) {
+    JoyInput joy_input;
+    joy_input.type = JoyInput::Type::UNUSED;
+    return joy_input;
+  }
+
+  return from_string(input);
+}
 }  // namespace joy2twist
