@@ -112,7 +112,7 @@ Buttons on the controller can be mapped to different functions by providing an [
 Each entry under `input_index_map` should have a string value with following consecutive fields:
 
 - optional input negation: `!`,
-- input type: `A` for an axis or `B` for a button,
+- input type: `A` for an axis, `B` for a button or `T` for a trigger,
 - axis/button number.
 
 ```yaml
@@ -125,6 +125,16 @@ In the example above `slow_mode` button has been mapped to a button (`B`) with i
 Mapping an axis as a button will result in the axis being treated as a binary button with a small dead-zone threshold (0.05).
 
 Usage of triggers as buttons may require inverting the axis with a negation sign `!` to activate function after pressing the trigger as their values decrease from 1 to -1 during actuation.
+
+A trigger (`T`) is an axis that reads 1 when released and -1 when pulled. It has the value 1 when it is pulled and 0 otherwise.
+
+An `axis` entry can contain several inputs separated by spaces, or be empty if it is not used. Their values are added, so the result can be larger than 1. For example, these entries drive each track of a tracked robot forward with a shoulder button and back with the trigger below it:
+
+```yaml
+axis:
+  linear_x: 'B4 B5 !T2 !T5'
+  angular_z: '!B4 B5 T2 !T5'
+```
 
 For reference, see the [default DirectInput config file](./joy2twist/config/joy2twist.yaml) and the [Husarion UGV (XInput) config file](./joy2twist/config/joy2twist_ugv.yaml).
 

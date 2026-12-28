@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <rclcpp/rclcpp.hpp>
 #include <diagnostic_updater/diagnostic_updater.hpp>
@@ -42,9 +43,9 @@ struct RawInputIndex
 
 struct InputIndex
 {
-  JoyInput angular_z;
-  JoyInput linear_x;
-  JoyInput linear_y;
+  std::vector<JoyInput> angular_z;
+  std::vector<JoyInput> linear_x;
+  std::vector<JoyInput> linear_y;
 
   JoyInput dead_man_switch;
   JoyInput fast_mode;
@@ -68,8 +69,14 @@ private:
   // Returns raw axis or button value
   float get_joy_input(const MsgJoy::SharedPtr joy_msg, const JoyInput & joy_input) const;
 
+  // Returns the sum of the raw values
+  float get_joy_input_sum(
+    const MsgJoy::SharedPtr joy_msg, const std::vector<JoyInput> & joy_inputs) const;
+
   // Returns either binary button state or quantized axis value
   bool get_joy_input_as_btn(const MsgJoy::SharedPtr joy_msg, const JoyInput & joy_input) const;
+
+  bool is_trigger_pulled(const MsgJoy::SharedPtr joy_msg, const JoyInput & joy_input) const;
 
   void e_stop_cb(const std::shared_ptr<MsgBool> bool_msg);
   void joy_cb(const std::shared_ptr<MsgJoy> joy_msg);
