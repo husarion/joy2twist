@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <rclcpp/rclcpp.hpp>
 #include <diagnostic_updater/diagnostic_updater.hpp>
@@ -27,10 +28,6 @@ using SrvTrigger = std_srvs::srv::Trigger;
 
 struct RawInputIndex
 {
-  std::string angular_z;
-  std::string linear_x;
-  std::string linear_y;
-
   std::string dead_man_switch;
   std::string fast_mode;
   std::string slow_mode;
@@ -42,10 +39,6 @@ struct RawInputIndex
 
 struct InputIndex
 {
-  JoyInput angular_z;
-  JoyInput linear_x;
-  JoyInput linear_y;
-
   JoyInput dead_man_switch;
   JoyInput fast_mode;
   JoyInput slow_mode;
@@ -53,6 +46,19 @@ struct InputIndex
   JoyInput e_stop_reset;
   JoyInput e_stop_trigger;
   JoyInput enable_e_stop_reset;
+};
+
+struct TwistOutput
+{
+  JoyInput angular_z;
+  JoyInput linear_x;
+  JoyInput linear_y;
+
+  std::map<std::string, float> linear_velocity_factors;
+  std::map<std::string, float> angular_velocity_factors;
+
+  rclcpp::Publisher<MsgTwist>::SharedPtr twist_pub;
+  rclcpp::Publisher<MsgTwistStamped>::SharedPtr twist_stamped_pub;
 };
 
 class Joy2TwistNode : public rclcpp::Node
@@ -65,6 +71,9 @@ private:
   void load_parameters();
   void parse_joy_inputs(const RawInputIndex & raw_input_index);
 
+  // The names of the output's parameters start with the prefix
+  TwistOutput create_output(const std::string & prefix, const std::string & default_topic);
+
   // Returns raw axis or button value
   float get_joy_input(const MsgJoy::SharedPtr joy_msg, const JoyInput & joy_input) const;
 
@@ -73,9 +82,12 @@ private:
 
   void e_stop_cb(const std::shared_ptr<MsgBool> bool_msg);
   void joy_cb(const std::shared_ptr<MsgJoy> joy_msg);
-  void convert_joy_to_twist(const std::shared_ptr<MsgJoy> joy_msg, MsgTwist & twist_msg);
-  std::pair<float, float> determine_velocity_factor(const std::shared_ptr<MsgJoy> joy_msg);
-  void publish_twist(const MsgTwist & twist_msg);
+  void convert_joy_to_twist(
+    const std::shared_ptr<MsgJoy> joy_msg, const TwistOutput & output, MsgTwist & twist_msg);
+  std::pair<float, float> determine_velocity_factor(
+    const std::shared_ptr<MsgJoy> joy_msg, const TwistOutput & output);
+  void publish_twist(const TwistOutput & output, const MsgTwist & twist_msg);
+  void publish_stop();
   void call_trigger_service(const rclcpp::Client<SrvTrigger>::SharedPtr & client) const;
   void trigger_service_cb(
     const rclcpp::Client<SrvTrigger>::SharedFuture & future,
@@ -83,15 +95,12 @@ private:
   void handle_e_stop(const std::shared_ptr<MsgJoy> joy_msg);
   void handle_x_input_check(const std::shared_ptr<MsgJoy> joy_msg);
 
-  std::map<std::string, float> linear_velocity_factors_;
-  std::map<std::string, float> angular_velocity_factors_;
-
   InputIndex input_index_;
+  std::vector<TwistOutput> outputs_;
   bool driving_mode_;
   bool e_stop_present_;
   bool e_stop_state_;
   bool cmd_vel_stamped_;
-  std::string cmd_vel_topic_;
   std::string e_stop_topic_;
   std::string e_stop_reset_srv_;
   std::string e_stop_trigger_srv_;
@@ -100,8 +109,6 @@ private:
 
   rclcpp::Subscription<MsgBool>::SharedPtr e_stop_sub_;
   rclcpp::Subscription<MsgJoy>::SharedPtr joy_sub_;
-  rclcpp::Publisher<MsgTwist>::SharedPtr twist_pub_;
-  rclcpp::Publisher<MsgTwistStamped>::SharedPtr twist_stamped_pub_;
   rclcpp::Client<SrvTrigger>::SharedPtr e_stop_reset_client_;
   rclcpp::Client<SrvTrigger>::SharedPtr e_stop_trigger_client_;
 

@@ -98,6 +98,47 @@ TEST_F(TestJoy2TwistNode, UnusedSlowModeIsNotPressed)
   EXPECT_EQ(2.0, twist.linear.x);
 }
 
+TEST_F(TestJoy2TwistNode, ExtraOutputStopsWithMainOutput)
+{
+  const auto node = create_node(
+    {"cmd_vel_topic:=test_cmd_vel", "extra_outputs:=[arm]", "arm.cmd_vel_topic:=test_arm",
+     "arm.input_index_map.axis.linear_x:=A4", "arm.linear_velocity_factor.regular:=0.25"});
+
+  MsgTwist main;
+  MsgTwist arm;
+  const auto io_node = std::make_shared<rclcpp::Node>("test_io");
+  const auto main_sub = io_node->create_subscription<MsgTwist>(
+    "test_cmd_vel", 1, [&](const MsgTwist::SharedPtr msg) { main = *msg; });
+  const auto arm_sub = io_node->create_subscription<MsgTwist>(
+    "test_arm", 1, [&](const MsgTwist::SharedPtr msg) { arm = *msg; });
+  const auto joy_pub = io_node->create_publisher<MsgJoy>("test_joy", rclcpp::SensorDataQoS());
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  executor.add_node(io_node);
+
+  MsgJoy joy;
+  joy.axes.assign(8, 1.0f);
+  const auto publish_until = [&](const auto & done) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!done() && std::chrono::steady_clock::now() < deadline) {
+      joy_pub->publish(joy);
+      executor.spin_some();
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  };
+
+  joy.buttons.assign(11, 1);
+  publish_until([&] { return main.linear.x != 0.0 && arm.linear.x != 0.0; });
+  EXPECT_EQ(0.5, main.linear.x);
+  EXPECT_EQ(0.25, arm.linear.x);
+  EXPECT_EQ(0.0, arm.linear.y);  // not set, so unused
+
+  joy.buttons.assign(11, 0);
+  publish_until([&] { return main.linear.x == 0.0 && arm.linear.x == 0.0; });
+  EXPECT_EQ(0.0, main.linear.x);
+  EXPECT_EQ(0.0, arm.linear.x);
+}
+
 // The node must not start without a way to stop the robot
 class TestRequiredInput : public TestJoy2TwistNode, public testing::WithParamInterface<const char *>
 {

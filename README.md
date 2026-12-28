@@ -130,6 +130,24 @@ Usage of triggers as buttons may require inverting the axis with a negation sign
 
 For reference, see the [default DirectInput config file](./joy2twist/config/joy2twist.yaml) and the [Husarion UGV (XInput) config file](./joy2twist/config/joy2twist_ugv.yaml).
 
+#### Extra outputs
+
+One gamepad can drive more than the base, for example an arm or a loader. Each name in `extra_outputs` *(string array, default: empty)* adds a publisher. Its parameters start with its name:
+
+```yaml
+extra_outputs: ['loader']
+loader:
+  cmd_vel_topic: loader_cmd # default: the name of the output
+  linear_velocity_factor: {fast: 1.0, regular: 1.0, slow: 1.0}
+  angular_velocity_factor: {fast: 1.0, regular: 1.0, slow: 1.0}
+  input_index_map:
+    axis:
+      linear_x: 'A7'
+      angular_z: 'A6'
+```
+
+An extra output leaves the axes that are not set unused. All outputs share `cmd_vel_stamped`, the dead man switch, the speed buttons and the E-stop buttons, and they stop together.
+
 ## Docker image
 
 [![Build/Publish Docker Image](https://github.com/husarion/joy2twist/actions/workflows/ros-docker-image.yaml/badge.svg)](https://github.com/husarion/joy2twist/actions/workflows/ros-docker-image.yaml)

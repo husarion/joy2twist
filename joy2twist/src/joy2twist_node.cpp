@@ -14,12 +14,10 @@ Joy2TwistNode::Joy2TwistNode() : Node("joy2twist_node")
   joy_sub_ = create_subscription<MsgJoy>(
     "joy", rclcpp::SensorDataQoS(), std::bind(&Joy2TwistNode::joy_cb, this, _1));
 
-  if (cmd_vel_stamped_) {
-    twist_stamped_pub_ = create_publisher<MsgTwistStamped>(
-      cmd_vel_topic_, rclcpp::QoS(rclcpp::KeepLast(1)).durability_volatile().reliable());
-  } else {
-    twist_pub_ = create_publisher<MsgTwist>(
-      cmd_vel_topic_, rclcpp::QoS(rclcpp::KeepLast(1)).durability_volatile().reliable());
+  outputs_.push_back(create_output("", "cmd_vel"));
+  const auto extra_outputs = this->get_parameter("extra_outputs").as_string_array();
+  for (const auto & name : extra_outputs) {
+    outputs_.push_back(create_output(name + ".", name));
   }
 
   if (e_stop_present_) {
@@ -50,23 +48,13 @@ Joy2TwistNode::Joy2TwistNode() : Node("joy2twist_node")
 void Joy2TwistNode::declare_parameters()
 {
   this->declare_parameter<bool>("cmd_vel_stamped", false);
-  this->declare_parameter<std::string>("cmd_vel_topic", "cmd_vel");
-
-  this->declare_parameter<float>("linear_velocity_factor.fast", 1.0);
-  this->declare_parameter<float>("linear_velocity_factor.regular", 0.5);
-  this->declare_parameter<float>("linear_velocity_factor.slow", 0.2);
-  this->declare_parameter<float>("angular_velocity_factor.fast", 1.0);
-  this->declare_parameter<float>("angular_velocity_factor.regular", 0.5);
-  this->declare_parameter<float>("angular_velocity_factor.slow", 0.2);
+  this->declare_parameter<std::vector<std::string>>("extra_outputs", std::vector<std::string>{});
 
   this->declare_parameter<bool>("e_stop.present", false);
   this->declare_parameter<std::string>("e_stop.topic", "e_stop");
   this->declare_parameter<std::string>("e_stop.reset_srv", "e_stop_reset");
   this->declare_parameter<std::string>("e_stop.trigger_srv", "e_stop_trigger");
 
-  this->declare_parameter<std::string>("input_index_map.axis.angular_z", "A2");
-  this->declare_parameter<std::string>("input_index_map.axis.linear_x", "A1");
-  this->declare_parameter<std::string>("input_index_map.axis.linear_y", "A0");
   this->declare_parameter<std::string>("input_index_map.dead_man_switch", "B4");
   this->declare_parameter<std::string>("input_index_map.fast_mode", "B7");
   this->declare_parameter<std::string>("input_index_map.slow_mode", "B5");
@@ -78,15 +66,6 @@ void Joy2TwistNode::declare_parameters()
 void Joy2TwistNode::load_parameters()
 {
   this->get_parameter<bool>("cmd_vel_stamped", cmd_vel_stamped_);
-  this->get_parameter<std::string>("cmd_vel_topic", cmd_vel_topic_);
-
-  this->get_parameter<float>("linear_velocity_factor.fast", linear_velocity_factors_[kFast]);
-  this->get_parameter<float>("linear_velocity_factor.regular", linear_velocity_factors_[kRegular]);
-  this->get_parameter<float>("linear_velocity_factor.slow", linear_velocity_factors_[kSlow]);
-  this->get_parameter<float>("angular_velocity_factor.fast", angular_velocity_factors_[kFast]);
-  this->get_parameter<float>(
-    "angular_velocity_factor.regular", angular_velocity_factors_[kRegular]);
-  this->get_parameter<float>("angular_velocity_factor.slow", angular_velocity_factors_[kSlow]);
 
   this->get_parameter<bool>("e_stop.present", e_stop_present_);
   this->get_parameter<std::string>("e_stop.topic", e_stop_topic_);
@@ -95,9 +74,6 @@ void Joy2TwistNode::load_parameters()
 
   RawInputIndex raw_input_index{};
 
-  this->get_parameter<std::string>("input_index_map.axis.angular_z", raw_input_index.angular_z);
-  this->get_parameter<std::string>("input_index_map.axis.linear_x", raw_input_index.linear_x);
-  this->get_parameter<std::string>("input_index_map.axis.linear_y", raw_input_index.linear_y);
   this->get_parameter<std::string>(
     "input_index_map.dead_man_switch", raw_input_index.dead_man_switch);
   this->get_parameter<std::string>("input_index_map.fast_mode", raw_input_index.fast_mode);
@@ -113,15 +89,44 @@ void Joy2TwistNode::load_parameters()
 
 void Joy2TwistNode::parse_joy_inputs(const RawInputIndex & raw_input_index)
 {
-  input_index_.angular_z = JoyInput::optional_from_string(raw_input_index.angular_z);
-  input_index_.linear_x = JoyInput::optional_from_string(raw_input_index.linear_x);
-  input_index_.linear_y = JoyInput::optional_from_string(raw_input_index.linear_y);
   input_index_.dead_man_switch = JoyInput::from_string(raw_input_index.dead_man_switch);
   input_index_.fast_mode = JoyInput::optional_from_string(raw_input_index.fast_mode);
   input_index_.slow_mode = JoyInput::optional_from_string(raw_input_index.slow_mode);
   input_index_.e_stop_reset = JoyInput::from_string(raw_input_index.e_stop_reset);
   input_index_.e_stop_trigger = JoyInput::from_string(raw_input_index.e_stop_trigger);
   input_index_.enable_e_stop_reset = JoyInput::from_string(raw_input_index.enable_e_stop_reset);
+}
+
+TwistOutput Joy2TwistNode::create_output(
+  const std::string & prefix, const std::string & default_topic)
+{
+  // Only the main output, which has no prefix, has default axes
+  const auto declare_axis = [&](const std::string & name, const std::string & default_input) {
+    return JoyInput::optional_from_string(this->declare_parameter<std::string>(
+      prefix + "input_index_map.axis." + name, prefix.empty() ? default_input : ""));
+  };
+  const auto declare_factors = [&](const std::string & name) {
+    return std::map<std::string, float>{
+      {kFast, this->declare_parameter<float>(prefix + name + ".fast", 1.0)},
+      {kRegular, this->declare_parameter<float>(prefix + name + ".regular", 0.5)},
+      {kSlow, this->declare_parameter<float>(prefix + name + ".slow", 0.2)}};
+  };
+
+  TwistOutput output;
+  output.angular_z = declare_axis("angular_z", "A2");
+  output.linear_x = declare_axis("linear_x", "A1");
+  output.linear_y = declare_axis("linear_y", "A0");
+  output.linear_velocity_factors = declare_factors("linear_velocity_factor");
+  output.angular_velocity_factors = declare_factors("angular_velocity_factor");
+
+  const auto topic = this->declare_parameter<std::string>(prefix + "cmd_vel_topic", default_topic);
+  const auto qos = rclcpp::QoS(rclcpp::KeepLast(1)).durability_volatile().reliable();
+  if (cmd_vel_stamped_) {
+    output.twist_stamped_pub = create_publisher<MsgTwistStamped>(topic, qos);
+  } else {
+    output.twist_pub = create_publisher<MsgTwist>(topic, qos);
+  }
+  return output;
 }
 
 float Joy2TwistNode::get_joy_input(
@@ -172,58 +177,69 @@ void Joy2TwistNode::e_stop_cb(const MsgBool::SharedPtr bool_msg) { e_stop_state_
 
 void Joy2TwistNode::joy_cb(const MsgJoy::SharedPtr joy_msg)
 {
-  MsgTwist twist_msg;
-
   handle_x_input_check(joy_msg);
   handle_e_stop(joy_msg);
 
   if (get_joy_input_as_btn(joy_msg, input_index_.dead_man_switch)) {
     driving_mode_ = true;
-    convert_joy_to_twist(joy_msg, twist_msg);
-    publish_twist(twist_msg);
+    for (const auto & output : outputs_) {
+      MsgTwist twist_msg;
+      convert_joy_to_twist(joy_msg, output, twist_msg);
+      publish_twist(output, twist_msg);
+    }
   } else if (driving_mode_) {
     driving_mode_ = false;
-    publish_twist(twist_msg);
+    publish_stop();
   }
 }
 
-void Joy2TwistNode::convert_joy_to_twist(const MsgJoy::SharedPtr joy_msg, MsgTwist & twist_msg)
+void Joy2TwistNode::convert_joy_to_twist(
+  const MsgJoy::SharedPtr joy_msg, const TwistOutput & output, MsgTwist & twist_msg)
 {
   float linear_velocity_factor{}, angular_velocity_factor{};
-  std::tie(linear_velocity_factor, angular_velocity_factor) = determine_velocity_factor(joy_msg);
+  std::tie(linear_velocity_factor, angular_velocity_factor) = determine_velocity_factor(
+    joy_msg, output);
 
-  twist_msg.angular.z = angular_velocity_factor * get_joy_input(joy_msg, input_index_.angular_z);
-  twist_msg.linear.x = linear_velocity_factor * get_joy_input(joy_msg, input_index_.linear_x);
-  twist_msg.linear.y = linear_velocity_factor * get_joy_input(joy_msg, input_index_.linear_y);
+  twist_msg.angular.z = angular_velocity_factor * get_joy_input(joy_msg, output.angular_z);
+  twist_msg.linear.x = linear_velocity_factor * get_joy_input(joy_msg, output.linear_x);
+  twist_msg.linear.y = linear_velocity_factor * get_joy_input(joy_msg, output.linear_y);
 }
 
-std::pair<float, float> Joy2TwistNode::determine_velocity_factor(const MsgJoy::SharedPtr joy_msg)
+std::pair<float, float> Joy2TwistNode::determine_velocity_factor(
+  const MsgJoy::SharedPtr joy_msg, const TwistOutput & output)
 {
-  float linear_velocity_factor = linear_velocity_factors_.at(kRegular);
-  float angular_velocity_factor = angular_velocity_factors_.at(kRegular);
+  float linear_velocity_factor = output.linear_velocity_factors.at(kRegular);
+  float angular_velocity_factor = output.angular_velocity_factors.at(kRegular);
   if (
     get_joy_input_as_btn(joy_msg, input_index_.slow_mode) &&
     !get_joy_input_as_btn(joy_msg, input_index_.fast_mode)) {
-    linear_velocity_factor = linear_velocity_factors_.at(kSlow);
-    angular_velocity_factor = angular_velocity_factors_.at(kSlow);
+    linear_velocity_factor = output.linear_velocity_factors.at(kSlow);
+    angular_velocity_factor = output.angular_velocity_factors.at(kSlow);
   } else if (
     get_joy_input_as_btn(joy_msg, input_index_.fast_mode) &&
     !get_joy_input_as_btn(joy_msg, input_index_.slow_mode)) {
-    linear_velocity_factor = linear_velocity_factors_.at(kFast);
-    angular_velocity_factor = angular_velocity_factors_.at(kFast);
+    linear_velocity_factor = output.linear_velocity_factors.at(kFast);
+    angular_velocity_factor = output.angular_velocity_factors.at(kFast);
   }
   return std::make_pair(linear_velocity_factor, angular_velocity_factor);
 }
 
-void Joy2TwistNode::publish_twist(const MsgTwist & twist_msg)
+void Joy2TwistNode::publish_twist(const TwistOutput & output, const MsgTwist & twist_msg)
 {
   if (cmd_vel_stamped_) {
     MsgTwistStamped twist_stamped_msg;
     twist_stamped_msg.header.stamp = this->get_clock()->now();
     twist_stamped_msg.twist = twist_msg;
-    twist_stamped_pub_->publish(twist_stamped_msg);
+    output.twist_stamped_pub->publish(twist_stamped_msg);
   } else {
-    twist_pub_->publish(twist_msg);
+    output.twist_pub->publish(twist_msg);
+  }
+}
+
+void Joy2TwistNode::publish_stop()
+{
+  for (const auto & output : outputs_) {
+    publish_twist(output, MsgTwist());
   }
 }
 
@@ -263,7 +279,7 @@ void Joy2TwistNode::handle_e_stop(const std::shared_ptr<MsgJoy> joy_msg)
   if (get_joy_input_as_btn(joy_msg, input_index_.e_stop_trigger)) {
     if (!e_stop_state_) {
       // Stop the robot before trying to call the e-stop trigger service
-      publish_twist(MsgTwist());
+      publish_stop();
       call_trigger_service(e_stop_trigger_client_);
     }
     return;
