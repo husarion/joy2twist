@@ -113,12 +113,12 @@ void Joy2TwistNode::load_parameters()
 
 void Joy2TwistNode::parse_joy_inputs(const RawInputIndex & raw_input_index)
 {
-  input_index_.angular_z = JoyInput::from_string(raw_input_index.angular_z);
-  input_index_.linear_x = JoyInput::from_string(raw_input_index.linear_x);
-  input_index_.linear_y = JoyInput::from_string(raw_input_index.linear_y);
+  input_index_.angular_z = JoyInput::optional_from_string(raw_input_index.angular_z);
+  input_index_.linear_x = JoyInput::optional_from_string(raw_input_index.linear_x);
+  input_index_.linear_y = JoyInput::optional_from_string(raw_input_index.linear_y);
   input_index_.dead_man_switch = JoyInput::from_string(raw_input_index.dead_man_switch);
-  input_index_.fast_mode = JoyInput::from_string(raw_input_index.fast_mode);
-  input_index_.slow_mode = JoyInput::from_string(raw_input_index.slow_mode);
+  input_index_.fast_mode = JoyInput::optional_from_string(raw_input_index.fast_mode);
+  input_index_.slow_mode = JoyInput::optional_from_string(raw_input_index.slow_mode);
   input_index_.e_stop_reset = JoyInput::from_string(raw_input_index.e_stop_reset);
   input_index_.e_stop_trigger = JoyInput::from_string(raw_input_index.e_stop_trigger);
   input_index_.enable_e_stop_reset = JoyInput::from_string(raw_input_index.enable_e_stop_reset);
@@ -127,6 +127,10 @@ void Joy2TwistNode::parse_joy_inputs(const RawInputIndex & raw_input_index)
 float Joy2TwistNode::get_joy_input(
   const MsgJoy::SharedPtr joy_msg, const JoyInput & joy_input) const
 {
+  if (joy_input.type == JoyInput::Type::UNUSED) {
+    return 0.0f;
+  }
+
   float negation_factor = joy_input.is_inverted ? -1.0f : 1.0f;
 
   if (joy_input.type == JoyInput::Type::AXIS) {
@@ -143,6 +147,10 @@ float Joy2TwistNode::get_joy_input(
 bool Joy2TwistNode::get_joy_input_as_btn(
   const MsgJoy::SharedPtr joy_msg, const JoyInput & joy_input) const
 {
+  if (joy_input.type == JoyInput::Type::UNUSED) {
+    return false;
+  }
+
   if (joy_input.type == JoyInput::Type::AXIS) {
     auto axis = joy_msg->axes.at(joy_input.index);
 

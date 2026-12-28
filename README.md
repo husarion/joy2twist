@@ -122,6 +122,8 @@ slow_mode: 'B5' # RB
 
 In the example above `slow_mode` button has been mapped to a button (`B`) with index `5` on the gamepad and `fast_mode` button has been mapped to an axis (`A`) with index `5`.
 
+The `axis` entries, `fast_mode` and `slow_mode` can be set to an empty string to leave them unused. For example, you can set `linear_y: ''` on a robot that cannot move sideways.
+
 Mapping an axis as a button will result in the axis being treated as a binary button with a small dead-zone threshold (0.05).
 
 Usage of triggers as buttons may require inverting the axis with a negation sign `!` to activate function after pressing the trigger as their values decrease from 1 to -1 during actuation.
