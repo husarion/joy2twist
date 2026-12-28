@@ -113,9 +113,9 @@ void Joy2TwistNode::load_parameters()
 
 void Joy2TwistNode::parse_joy_inputs(const RawInputIndex & raw_input_index)
 {
-  input_index_.angular_z = JoyInput::from_string(raw_input_index.angular_z);
-  input_index_.linear_x = JoyInput::from_string(raw_input_index.linear_x);
-  input_index_.linear_y = JoyInput::from_string(raw_input_index.linear_y);
+  input_index_.angular_z = JoyInput::list_from_string(raw_input_index.angular_z);
+  input_index_.linear_x = JoyInput::list_from_string(raw_input_index.linear_x);
+  input_index_.linear_y = JoyInput::list_from_string(raw_input_index.linear_y);
   input_index_.dead_man_switch = JoyInput::from_string(raw_input_index.dead_man_switch);
   input_index_.fast_mode = JoyInput::from_string(raw_input_index.fast_mode);
   input_index_.slow_mode = JoyInput::from_string(raw_input_index.slow_mode);
@@ -137,7 +137,21 @@ float Joy2TwistNode::get_joy_input(
     return static_cast<float>(joy_msg->buttons.at(joy_input.index)) * negation_factor;
   }
 
+  if (joy_input.type == JoyInput::Type::TRIGGER) {
+    return static_cast<float>(is_trigger_pulled(joy_msg, joy_input)) * negation_factor;
+  }
+
   throw std::invalid_argument("Invalid JoyInput type");
+}
+
+float Joy2TwistNode::get_joy_input_sum(
+  const MsgJoy::SharedPtr joy_msg, const std::vector<JoyInput> & joy_inputs) const
+{
+  float sum = 0.0f;
+  for (const auto & joy_input : joy_inputs) {
+    sum += get_joy_input(joy_msg, joy_input);
+  }
+  return sum;
 }
 
 bool Joy2TwistNode::get_joy_input_as_btn(
@@ -157,7 +171,17 @@ bool Joy2TwistNode::get_joy_input_as_btn(
     return joy_input.is_inverted ? !value : value;
   }
 
+  if (joy_input.type == JoyInput::Type::TRIGGER) {
+    return is_trigger_pulled(joy_msg, joy_input) != joy_input.is_inverted;
+  }
+
   throw std::invalid_argument("Invalid JoyInput type");
+}
+
+bool Joy2TwistNode::is_trigger_pulled(
+  const MsgJoy::SharedPtr joy_msg, const JoyInput & joy_input) const
+{
+  return joy_msg->axes.at(joy_input.index) < -kAxisToButtonDeadzone;
 }
 
 void Joy2TwistNode::e_stop_cb(const MsgBool::SharedPtr bool_msg) { e_stop_state_ = bool_msg->data; }
@@ -184,9 +208,10 @@ void Joy2TwistNode::convert_joy_to_twist(const MsgJoy::SharedPtr joy_msg, MsgTwi
   float linear_velocity_factor{}, angular_velocity_factor{};
   std::tie(linear_velocity_factor, angular_velocity_factor) = determine_velocity_factor(joy_msg);
 
-  twist_msg.angular.z = angular_velocity_factor * get_joy_input(joy_msg, input_index_.angular_z);
-  twist_msg.linear.x = linear_velocity_factor * get_joy_input(joy_msg, input_index_.linear_x);
-  twist_msg.linear.y = linear_velocity_factor * get_joy_input(joy_msg, input_index_.linear_y);
+  twist_msg.angular.z = angular_velocity_factor *
+                        get_joy_input_sum(joy_msg, input_index_.angular_z);
+  twist_msg.linear.x = linear_velocity_factor * get_joy_input_sum(joy_msg, input_index_.linear_x);
+  twist_msg.linear.y = linear_velocity_factor * get_joy_input_sum(joy_msg, input_index_.linear_y);
 }
 
 std::pair<float, float> Joy2TwistNode::determine_velocity_factor(const MsgJoy::SharedPtr joy_msg)

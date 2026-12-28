@@ -59,6 +59,17 @@ if(BUILD_TESTING)
   ament_add_gtest(${PROJECT_NAME}_test_shutdown_signal_watcher
                   test/test_shutdown_signal_watcher.cpp)
 
+  ament_add_gtest(${PROJECT_NAME}_test_joy2twist_node test/test_joy2twist_node.cpp
+                  src/joy2twist_node.cpp src/joy_input.cpp)
+  target_link_libraries(
+    ${PROJECT_NAME}_test_joy2twist_node
+    diagnostic_updater::diagnostic_updater
+    geometry_msgs::geometry_msgs
+    rclcpp::rclcpp
+    sensor_msgs::sensor_msgs
+    std_msgs::std_msgs
+    std_srvs::std_srvs)
+
   add_ros_test(test/resilient_joy_linux_shutdown.test.py TIMEOUT 60)
   add_ros_test(test/resilient_joy_linux_reconnect_shutdown.test.py TIMEOUT 60)
 endif()
