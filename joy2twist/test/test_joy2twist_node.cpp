@@ -42,8 +42,9 @@ protected:
     return std::make_shared<Joy2TwistNode>();
   }
 
-  // Returns the node's output for a gamepad with every axis at 1 and every button pressed
-  MsgTwist twist_with_all_inputs_active(const std::vector<std::string> & params)
+  // Returns the node's output for a gamepad with every axis at 1 and every button pressed, after at
+  // least `count` messages
+  MsgTwist twist_with_all_inputs_active(const std::vector<std::string> & params, int count = 1)
   {
     auto all_params = params;
     all_params.push_back("cmd_vel_topic:=test_cmd_vel");
@@ -52,7 +53,10 @@ protected:
     MsgTwist::SharedPtr twist;
     const auto io_node = std::make_shared<rclcpp::Node>("test_io");
     const auto twist_sub = io_node->create_subscription<MsgTwist>(
-      "test_cmd_vel", 1, [&](const MsgTwist::SharedPtr msg) { twist = msg; });
+      "test_cmd_vel", 1, [&](const MsgTwist::SharedPtr msg) {
+        twist = msg;
+        --count;
+      });
     const auto joy_pub = io_node->create_publisher<MsgJoy>("test_joy", rclcpp::SensorDataQoS());
 
     MsgJoy joy;
@@ -63,13 +67,13 @@ protected:
     executor.add_node(node);
     executor.add_node(io_node);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!twist && std::chrono::steady_clock::now() < deadline) {
+    while (count > 0 && std::chrono::steady_clock::now() < deadline) {
       joy_pub->publish(joy);
       executor.spin_some();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    if (!twist) {
-      throw std::runtime_error("No twist received");
+    if (count > 0) {
+      throw std::runtime_error("Not enough twists received");
     }
     return *twist;
   }
@@ -96,6 +100,19 @@ TEST_F(TestJoy2TwistNode, UnusedSlowModeIsNotPressed)
   const auto twist = twist_with_all_inputs_active(
     {"input_index_map.slow_mode:=''", "linear_velocity_factor.fast:=2.0"});
   EXPECT_EQ(2.0, twist.linear.x);
+}
+
+TEST_F(TestJoy2TwistNode, HoldToStopOverridesDeadManSwitch)
+{
+  const auto twist = twist_with_all_inputs_active({"input_index_map.hold_to_stop:=B8"});
+  EXPECT_EQ(0.0, twist.linear.x);
+}
+
+TEST_F(TestJoy2TwistNode, HoldToStopKeepsPublishingWithoutDeadManSwitch)
+{
+  const auto twist = twist_with_all_inputs_active(
+    {"input_index_map.dead_man_switch:='!B4'", "input_index_map.hold_to_stop:=B8"}, 3);
+  EXPECT_EQ(0.0, twist.linear.x);
 }
 
 // The node must not start without a way to stop the robot

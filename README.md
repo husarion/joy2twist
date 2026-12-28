@@ -122,7 +122,9 @@ slow_mode: 'B5' # RB
 
 In the example above `slow_mode` button has been mapped to a button (`B`) with index `5` on the gamepad and `fast_mode` button has been mapped to an axis (`A`) with index `5`.
 
-The `axis` entries, `fast_mode` and `slow_mode` can be set to an empty string to leave them unused. For example, you can set `linear_y: ''` on a robot that cannot move sideways.
+The `axis` entries, `fast_mode`, `slow_mode` and `hold_to_stop` can be set to an empty string to leave them unused. For example, you can set `linear_y: ''` on a robot that cannot move sideways.
+
+`hold_to_stop` is unused by default. While it is pressed, the node publishes zero velocity for every `joy` message, even if the dead man switch is held. This keeps a velocity multiplexer from falling back to another source, for example navigation. It is not an emergency stop: the zeros end if the gamepad disconnects. The joy node must repeat its messages while the button is held (`autorepeat_rate`).
 
 Mapping an axis as a button will result in the axis being treated as a binary button with a small dead-zone threshold (0.05).
 

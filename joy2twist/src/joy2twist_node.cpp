@@ -70,6 +70,7 @@ void Joy2TwistNode::declare_parameters()
   this->declare_parameter<std::string>("input_index_map.dead_man_switch", "B4");
   this->declare_parameter<std::string>("input_index_map.fast_mode", "B7");
   this->declare_parameter<std::string>("input_index_map.slow_mode", "B5");
+  this->declare_parameter<std::string>("input_index_map.hold_to_stop", "");
   this->declare_parameter<std::string>("input_index_map.e_stop_reset", "B1");
   this->declare_parameter<std::string>("input_index_map.e_stop_trigger", "B2");
   this->declare_parameter<std::string>("input_index_map.enable_e_stop_reset", "B6");
@@ -102,6 +103,7 @@ void Joy2TwistNode::load_parameters()
     "input_index_map.dead_man_switch", raw_input_index.dead_man_switch);
   this->get_parameter<std::string>("input_index_map.fast_mode", raw_input_index.fast_mode);
   this->get_parameter<std::string>("input_index_map.slow_mode", raw_input_index.slow_mode);
+  this->get_parameter<std::string>("input_index_map.hold_to_stop", raw_input_index.hold_to_stop);
   this->get_parameter<std::string>("input_index_map.e_stop_reset", raw_input_index.e_stop_reset);
   this->get_parameter<std::string>(
     "input_index_map.e_stop_trigger", raw_input_index.e_stop_trigger);
@@ -119,6 +121,7 @@ void Joy2TwistNode::parse_joy_inputs(const RawInputIndex & raw_input_index)
   input_index_.dead_man_switch = JoyInput::from_string(raw_input_index.dead_man_switch);
   input_index_.fast_mode = JoyInput::optional_from_string(raw_input_index.fast_mode);
   input_index_.slow_mode = JoyInput::optional_from_string(raw_input_index.slow_mode);
+  input_index_.hold_to_stop = JoyInput::optional_from_string(raw_input_index.hold_to_stop);
   input_index_.e_stop_reset = JoyInput::from_string(raw_input_index.e_stop_reset);
   input_index_.e_stop_trigger = JoyInput::from_string(raw_input_index.e_stop_trigger);
   input_index_.enable_e_stop_reset = JoyInput::from_string(raw_input_index.enable_e_stop_reset);
@@ -176,6 +179,13 @@ void Joy2TwistNode::joy_cb(const MsgJoy::SharedPtr joy_msg)
 
   handle_x_input_check(joy_msg);
   handle_e_stop(joy_msg);
+
+  // Keep publishing zeros, so that a multiplexer does not fall back to another velocity source
+  if (get_joy_input_as_btn(joy_msg, input_index_.hold_to_stop)) {
+    driving_mode_ = false;
+    publish_twist(MsgTwist());
+    return;
+  }
 
   if (get_joy_input_as_btn(joy_msg, input_index_.dead_man_switch)) {
     driving_mode_ = true;

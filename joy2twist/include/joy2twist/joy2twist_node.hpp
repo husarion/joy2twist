@@ -34,6 +34,7 @@ struct RawInputIndex
   std::string dead_man_switch;
   std::string fast_mode;
   std::string slow_mode;
+  std::string hold_to_stop;
 
   std::string e_stop_reset;
   std::string e_stop_trigger;
@@ -49,6 +50,7 @@ struct InputIndex
   JoyInput dead_man_switch;
   JoyInput fast_mode;
   JoyInput slow_mode;
+  JoyInput hold_to_stop;
 
   JoyInput e_stop_reset;
   JoyInput e_stop_trigger;
