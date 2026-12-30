@@ -32,7 +32,9 @@ ros2 launch joy2twist gamepad_controller.launch.py joy_dev:=/dev/input/js1
 
 - it exits cleanly on SIGINT and SIGTERM, within a second, where the stock node can end in `std::terminate`;
 - while no gamepad is connected it checks `/sys/dev/char` before opening `joy_dev`, so a device node with no gamepad behind it (for example one bound into a container) does not make the kernel run `modprobe` every second;
-- a gamepad is optional: with none ever connected the `joy_node: Joystick Driver Status` diagnostic is OK and the retry is logged at INFO; a lost gamepad is WARN. The stock node reports ERROR in both cases.
+- a gamepad is optional: with none ever connected the `joy_node: Joystick Driver Status` diagnostic is OK and the retry is logged at INFO; a lost gamepad is WARN. The stock node reports ERROR in both cases;
+- an axis does not keep a stale value when the node falls behind and the kernel's 64-event joystick queue overflows. The stock node ignores the axis values the kernel then resends, so a released stick can keep commanding a velocity;
+- it reads events in batches and keeps publishing while a stick moves, where the stock node can go silent with a gamepad that sends events faster than it reads them.
 
 ## Button mapping
 

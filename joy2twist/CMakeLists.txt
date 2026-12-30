@@ -61,6 +61,7 @@ if(BUILD_TESTING)
 
   add_ros_test(test/resilient_joy_linux_shutdown.test.py TIMEOUT 60)
   add_ros_test(test/resilient_joy_linux_reconnect_shutdown.test.py TIMEOUT 60)
+  add_ros_test(test/resilient_joy_linux_overflow.test.py TIMEOUT 60)
 endif()
 
 ament_export_include_directories(include)

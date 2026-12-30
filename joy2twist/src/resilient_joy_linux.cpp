@@ -54,6 +54,16 @@
 // - Joystick::main() spins one SingleThreadedExecutor instead of the free rclcpp::spin_some(),
 //   which is deprecated in Lyrical. spin_until_future_complete() uses the same executor, since a
 //   node can be added to only one.
+// - An axis or button no longer keeps a stale value after joydev's 64-event queue overflows. joydev
+//   then drops the queue and resends the whole state as JS_EVENT_INIT events, which upstream
+//   ignores for axes unless default_trig_val is set. They are now applied once a live event has
+//   been seen, so triggers still start at 0. joydev does not queue a change made while it resends,
+//   so the device is also reopened to read its state again, until it has been read with no events
+//   coming. With sticky_buttons a resent button does not toggle.
+// - Events are read in batches, and a pending publication is sent once coalesce_interval has passed
+//   even if events keep coming. Upstream reads one event per iteration and publishes axes only when
+//   select() times out, so a gamepad that is faster than the loop overflows the queue and
+//   silences the topic while a stick moves.
 // Not changed: get_dev_by_joy_name() still opens every jsN node once at startup when dev_name is
 // set, so the module request above can still happen once there.
 //
@@ -67,6 +77,7 @@
 #include <linux/input.h>
 #include <linux/joystick.h>
 #include <math.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -87,6 +98,14 @@
 
 // Set by the signal watcher. Every loop below treats it like !rclcpp::ok().
 static std::atomic<bool> g_shutdown_requested{false};
+
+// The most events joydev resends at once: every axis and button it can map. A read() of this size
+// takes them all in one call.
+static constexpr size_t kMaxEvents = ABS_CNT + KEY_MAX - BTN_MISC + 1;
+
+// Minimum time between two reopens after a queue overflow, and how long the device has to be quiet
+// for its state to be trusted. close() waits for an RCU grace period, so do not reopen in a row.
+static constexpr std::chrono::milliseconds kResyncInterval{200};
 
 /// \brief Opens, reads from and publishes joystick events
 class Joystick
@@ -323,6 +342,7 @@ public:
     double unscaled_deadzone = 32767. * deadzone_;
 
     js_event event;
+    js_event events[kMaxEvents];
     struct timeval tv;
     fd_set set;
     int joy_fd;
@@ -436,16 +456,47 @@ public:
       auto joy_msg = std::make_shared<sensor_msgs::msg::Joy>();
       double val;  // Temporary variable to hold event values
       joy_msg->header.frame_id = "joy";
+      size_t event_index = 0;  // Next event to handle in events
+      size_t events_read = 0;
+      bool got_live_event = false;  // Later JS_EVENT_INIT events follow a queue overflow
+      bool resync_pending = false;  // The queue overflowed, the state has to be read again
+      bool reopened = false;  // The next read() returns the state asked for by a reopen
+      bool reading_state = false;  // events holds that state
+      std::chrono::steady_clock::time_point last_live_event;
+      std::chrono::steady_clock::time_point last_resync;
+      std::chrono::steady_clock::time_point publish_deadline;
 
       while (rclcpp::ok() && !g_shutdown_requested.load()) {
-        executor.spin_some();
+        const bool need_read = event_index == events_read;
+        if (need_read) {
+          executor.spin_some();
+        }
+
+        const auto loop_time = std::chrono::steady_clock::now();
+        if (need_read && resync_pending && loop_time - last_resync >= kResyncInterval) {
+          // Waiting events mean the loop was late, not that the device is quiet.
+          struct pollfd pending_events = {joy_fd, POLLIN, 0};
+          const bool quiet = loop_time - last_live_event >= kResyncInterval &&
+            poll(&pending_events, 1, 0) == 0;
+          // Open before closing: joydev tracks the state only while the device is open.
+          const int new_joy_fd = open(joy_dev_.c_str(), O_RDONLY);
+          if (new_joy_fd != -1) {
+            close(joy_fd);
+            joy_fd = new_joy_fd;
+            reopened = true;
+            // A change made during the read could be lost again, so repeat until it is quiet.
+            resync_pending = !quiet;
+          }
+          last_resync = loop_time;
+        }
 
         bool publish_now = false;
         bool publish_soon = false;
         FD_ZERO(&set);
         FD_SET(joy_fd, &set);
 
-        int select_out = select(joy_fd + 1, &set, nullptr, nullptr, &tv);
+        // With events left from the last read() joy_fd stays set, as if select() had returned it.
+        int select_out = need_read ? select(joy_fd + 1, &set, nullptr, nullptr, &tv) : 1;
         if (select_out == -1) {
           tv.tv_sec = 0;
           tv.tv_usec = 0;
@@ -453,7 +504,7 @@ public:
         }
 
         // play the rumble effect (can probably do this at lower rate later)
-        if (ff_fd_ != -1) {
+        if (need_read && ff_fd_ != -1) {
           struct input_event start;
           start.type = EV_FF;
           start.code = joy_effect_.id;
@@ -471,8 +522,25 @@ public:
         }
 
         if (FD_ISSET(joy_fd, &set)) {
-          if (read(joy_fd, &event, sizeof(js_event)) == -1 && errno != EAGAIN) {
-            break;  // Joystick is probably closed. Definitely occurs.
+          if (need_read) {
+            const ssize_t bytes_read = read(joy_fd, events, sizeof(events));
+            if (bytes_read == -1 && errno != EAGAIN) {
+              break;  // Joystick is probably closed. Definitely occurs.
+            }
+            event_index = 0;
+            events_read = bytes_read > 0 ? bytes_read / sizeof(js_event) : 0;
+            reading_state = reopened;
+            reopened = false;
+            if (events_read == 0) {
+              continue;
+            }
+          }
+          event = events[event_index++];
+          if (!(event.type & JS_EVENT_INIT)) {
+            got_live_event = true;
+            last_live_event = std::chrono::steady_clock::now();
+          } else if (got_live_event && !reading_state) {
+            resync_pending = true;
           }
 
           joy_msg->header.stamp = node_->now();
@@ -488,7 +556,7 @@ public:
                 }
               }
               if (sticky_buttons_) {
-                if (event.value == 1) {
+                if (event.value == 1 && !(got_live_event && (event.type & JS_EVENT_INIT))) {
                   joy_msg->buttons[event.number] = 1 - joy_msg->buttons[event.number];
                 }
               } else {
@@ -526,7 +594,7 @@ public:
                 publish_soon = true;
                 break;
               } else {
-                if (!(event.type & JS_EVENT_INIT)) {
+                if (got_live_event || !(event.type & JS_EVENT_INIT)) {
                   val = event.value;
                   if (val > unscaled_deadzone) {
                     val -= unscaled_deadzone;
@@ -553,6 +621,14 @@ public:
           publish_now = true;
         }
 
+        // select() does not time out while events keep coming, so check the time as well. Handle the
+        // whole batch first to publish the latest values.
+        if (publication_pending && event_index == events_read &&
+          std::chrono::steady_clock::now() >= publish_deadline)
+        {
+          publish_now = true;
+        }
+
         if (publish_now) {
           // Assume that all the JS_EVENT_INIT messages have arrived already.
           // This should be the case as the kernel sends them along as soon as
@@ -572,6 +648,8 @@ public:
         if (!publication_pending && publish_soon) {
           tv.tv_sec = trunc(coalesce_interval_);
           tv.tv_usec = (coalesce_interval_ - tv.tv_sec) * 1e6;
+          publish_deadline = std::chrono::steady_clock::now() +
+            std::chrono::microseconds(static_cast<int64_t>(coalesce_interval_ * 1e6));
           publication_pending = true;
           tv_set = true;
         }
@@ -584,8 +662,8 @@ public:
         }
 
         if (!tv_set) {
-          tv.tv_sec = 1;
-          tv.tv_usec = 0;
+          tv.tv_sec = resync_pending ? 0 : 1;  // Wake up in time for the resync
+          tv.tv_usec = resync_pending ? 200000 : 0;
         }
       }  // End of joystick open loop.
 
